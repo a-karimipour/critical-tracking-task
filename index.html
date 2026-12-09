@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Critical Tracking Task (Jex et al., 1966) in the browser</title>
+<style>
+  :root { --ink:#1d2430; --soft:#5d6675; --accent:#164a8c; --ok:#1d7a3e; --bad:#b3261e; --line:#d9dee6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #f6f7f9; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 32px 0 8px; color: var(--accent); }
+  p.lead { color: var(--soft); margin: 0 0 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 8px; background: #0f1520; touch-action: none; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 12px; }
+  .stat { font-variant-numeric: tabular-nums; }
+  .stat b { font-size: 1.2rem; }
+  button { font: inherit; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.alt { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  label { color: var(--soft); font-size: .92rem; }
+  input[type=number] { width: 5.5em; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .95rem; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--soft); font-weight: 600; }
+  .pass { color: var(--ok); font-weight: 600; }
+  .fail { color: var(--bad); font-weight: 600; }
+  .detail { color: var(--soft); font-size: .88rem; }
+  .muted { color: var(--soft); font-size: .92rem; }
+  code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Critical Tracking Task</h1>
+  <p class="lead">A browser rebuild of the classic manual-control experiment of Jex, McDonnell and Phatak (1966), with automatic checks against the theory.</p>
+
+  <div class="card">
+    <canvas id="cv" width="860" height="260"></canvas>
+    <div class="bar">
+      <button id="start">Start trial (space)</button>
+      <span class="stat">λ <b id="lam">–</b> rad/s</span>
+      <span class="stat">time <b id="time">–</b> s</span>
+      <span class="stat muted" id="input">input: mouse</span>
+    </div>
+    <p class="muted" id="msg">Keep the white bar on the centre line. Move the mouse left and right (or use a joystick or steering wheel). The system becomes more unstable every second, so control is lost in the end. The value of λ at that moment is your score, λ<sub>c</sub>.</p>
+    <details>
+      <summary class="muted">Task settings</summary>
+      <div class="bar">
+        <label>start λ<sub>0</sub> <input id="l0" type="number" step="0.1" value="0.5"> rad/s</label>
+        <label>rise rate <input id="rate" type="number" step="0.01" value="0.1"> rad/s²</label>
+        <label>input gain <input id="gain" type="number" step="0.1" value="1"></label>
+      </div>
+      <p class="muted">These values are choices made for this demo. They are not taken from the 1966 paper.</p>
+    </details>
+  </div>
+
+  <h2>Your trials</h2>
+  <div class="card">
+    <table id="trials"><thead><tr><th>#</th><th>λ<sub>c</sub> (rad/s)</th><th>duration (s)</th><th>delay bound 1/λ<sub>c</sub> (s)</th><th>input</th></tr></thead><tbody></tbody></table>
+    <p class="muted" id="summary">No trials yet.</p>
+    <div class="bar">
+      <button class="alt" id="dlTrials" disabled>Download trials (CSV)</button>
+      <button class="alt" id="dlTrace" disabled>Download last trace (CSV)</button>
+    </div>
+  </div>
+
+  <h2>Model operator</h2>
+  <div class="card">
+    <p>The classic operator model is a gain with a time delay, <code>u(t) = −K·x(t−τ)</code>. For this model the loop is stable only while λ &lt; λ<sub>c</sub>(K, τ) = arccos(1/K) / (τ√(K²−1)), which follows from Hayes (1950). The best value over all K is 1/τ. A person who reaches λ<sub>c</sub> therefore has an effective delay below 1/λ<sub>c</sub>.</p>
+    <div class="bar">
+      <label>K <input id="mK" type="number" step="0.1" value="2"></label>
+      <label>τ <input id="mTau" type="number" step="0.01" value="0.15"> s</label>
+      <button id="runModel">Run model operator</button>
+    </div>
+    <p id="modelOut" class="muted"></p>
+  </div>
+
+  <h2>Automatic checks</h2>
+  <div class="card">
+    <p class="muted">The same checks run with <code>node test.js</code>. They test the simulation against the theory, not against human data.</p>
+    <button id="runChecks">Run checks</button>
+    <table id="checks" style="margin-top:12px"><tbody></tbody></table>
+  </div>
+
+  <p class="muted">Code: <a href="https://github.com/a-karimipour/critical-tracking-task">github.com/a-karimipour/critical-tracking-task</a> · Atiyeh Karimi Pour</p>
+
+  <h2>References</h2>
+  <p class="muted">Jex, H. R., McDonnell, J. D., &amp; Phatak, A. V. (1966). A "critical" tracking task for manual control research. <i>IEEE Transactions on Human Factors in Electronics</i>, HFE-7(4), 138–145.<br>
+  Hayes, N. D. (1950). Roots of the transcendental equation associated with a certain difference-differential equation. <i>Journal of the London Mathematical Society</i>, 25, 226–232.</p>
+</main>
+
+<script src="ctt.js"></script>
+<script src="checks.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height, half = W * 0.45;
+  const DT = 0.001, XLIM = 1, NOISE = 0.002;
+
+  let mouseU = 0, running = false, x = 0, t = 0, lambda = 0, last = 0, acc = 0;
+  let trace = [], trials = [], device = 'mouse', rand = CTT.rng(Date.now());
+
+  // ----- input -----
+  window.addEventListener('pointermove', (e) => {
+    const r = cv.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width * W;
+    mouseU = Math.max(-1, Math.min(1, (px - W / 2) / half));
+  });
+  function readInput() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) {
+      if (p && p.axes && p.axes.length) { device = 'gamepad: ' + p.id.slice(0, 30); return p.axes[0]; }
+    }
+    device = 'mouse';
+    return mouseU;
+  }
+
+  // ----- drawing -----
+  function draw(u) {
+    ctx.fillStyle = '#0f1520'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#34405a'; ctx.lineWidth = 1;
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(W/2 + s*half, 20); ctx.lineTo(W/2 + s*half, H-20); ctx.stroke(); }
+    ctx.strokeStyle = '#7fb0ff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(W/2, 20); ctx.lineTo(W/2, H-20); ctx.stroke();
+    const cx = W/2 + Math.max(-1.05, Math.min(1.05, x)) * half;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 4, 50, 8, H - 100);
+    if (running) { // small marker for the operator's own input
+      ctx.fillStyle = '#f2b84b'; ctx.fillRect(W/2 + u*half - 3, H - 30, 6, 10);
+    }
+  }
+
+  // ----- trial loop -----
+  function start() {
+    if (running) return;
+    x = 0.02 * (rand() < 0.5 ? -1 : 1); t = 0; trace = []; acc = 0;
+    lambda = +$('l0').value; running = true; last = performance.now();
+    $('start').disabled = true;
+    $('msg').textContent = 'Running… keep the bar on the centre line.';
+    requestAnimationFrame(frame);
+  }
+  function frame(now) {
+    if (!running) return;
+    acc += Math.min(0.1, (now - last) / 1000); last = now;
+    const gain = +$('gain').value, l0 = +$('l0').value, rate = +$('rate').value;
+    const u = readInput() * gain;
+    while (acc >= DT) {
+      lambda = l0 + rate * t;
+      const d = NOISE * (rand() * 2 - 1) * Math.sqrt(3);
+      x = CTT.plantStep(x, u, d, lambda, DT);
+      t += DT; acc -= DT;
+      if (Math.round(t / DT) % 10 === 0) trace.push([t, lambda, x, u]);
+      if (Math.abs(x) > XLIM) { stop(); break; }
+    }
+    $('lam').textContent = lambda.toFixed(2);
+    $('time').textContent = t.toFixed(1);
+    $('input').textContent = 'input: ' + device;
+    draw(u / (gain || 1));
+    if (running) requestAnimationFrame(frame);
+  }
+  function stop() {
+    running = false;
+    trials.push({ n: trials.length + 1, lc: lambda, dur: t, dev: device });
+    $('start').disabled = false;
+    $('msg').textContent = `Control lost at λ = ${lambda.toFixed(2)} rad/s after ${t.toFixed(1)} s. Press space for the next trial.`;
+    renderTrials();
+  }
+  function renderTrials() {
+    const tb = $('trials').querySelector('tbody'); tb.innerHTML = '';
+    for (const r of trials) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${r.n}</td><td>${r.lc.toFixed(2)}</td><td>${r.dur.toFixed(1)}</td><td>${(1/r.lc).toFixed(3)}</td><td>${r.dev}</td>`;
+      tb.appendChild(tr);
+    }
+    const m = trials.reduce((s, r) => s + r.lc, 0) / trials.length;
+    $('summary').textContent = `Mean λc over ${trials.length} trial(s): ${m.toFixed(2)} rad/s, so the effective delay is below about ${(1/m).toFixed(3)} s.`;
+    $('dlTrials').disabled = $('dlTrace').disabled = false;
+  }
+
+  // ----- downloads -----
+  function download(name, rows) {
+    const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  $('dlTrials').onclick = () => download('ctt_trials.csv',
+    [['trial', 'lambda_c', 'duration_s', 'input']].concat(trials.map((r) => [r.n, r.lc.toFixed(4), r.dur.toFixed(3), JSON.stringify(r.dev)])));
+  $('dlTrace').onclick = () => download('ctt_last_trace.csv',
+    [['t_s', 'lambda', 'x', 'u']].concat(trace.map((r) => r.map((v) => v.toFixed(5)))));
+
+  // ----- model operator -----
+  $('runModel').onclick = () => {
+    const K = +$('mK').value, tau = +$('mTau').value;
+    const lc = CTT.lambdaCritical(K, tau);
+    if (!(K > 1) || !(tau > 0)) { $('modelOut').textContent = 'Use K > 1 and τ > 0 (with K ≤ 1 this operator cannot hold the unstable system).'; return; }
+    const r = CTT.simulateModel({ K, tau, lambda0: 0.5, rate: 0.05, noise: NOISE, seed: 7 });
+    $('modelOut').innerHTML = `Theory: λ<sub>c</sub> = ${lc.toFixed(2)} rad/s (best possible for τ = ${tau} s: ${(1/tau).toFixed(2)}). ` +
+      `Simulation with λ rising at 0.05 rad/s²: control lost at λ = ${r.lambda.toFixed(2)} rad/s. ` +
+      `It is a little above λ<sub>c</sub> because the error needs time to grow once the loop is unstable.`;
+  };
+
+  // ----- checks -----
+  $('runChecks').onclick = () => {
+    const tb = $('checks').querySelector('tbody'); tb.innerHTML = '<tr><td>Running…</td></tr>';
+    setTimeout(() => {
+      const res = runChecks(); tb.innerHTML = '';
+      for (const r of res) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</td><td>${r.name}<div class="detail">${r.detail}</div></td>`;
+        tb.appendChild(tr);
+      }
+    }, 20);
+  };
+
+  $('start').onclick = start;
+  window.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); start(); } });
+  draw(0);
+})();
+</script>
+</body>
+</html>
